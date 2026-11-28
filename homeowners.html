@@ -251,10 +251,18 @@ details.ind[open]{box-shadow:0 18px 40px rgba(11,31,53,.08)}
 <script>
 // N&D Insurance website scripts
 
-// ---- Quote form ----
-// To receive quote requests by email, create a free form at https://formspree.io
-// and paste its URL below (example: "https://formspree.io/f/abcd1234").
-const QUOTE_ENDPOINT = "";
+// ---- Every form goes to the N&D staff system (Website requests; quote requests also become AgencyZoom leads) ----
+const QUOTE_ENDPOINT = "https://staff.nanddinsurancetx.com/api/public/lead";
+function sendToOffice(data) {
+  return fetch(QUOTE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data) })
+    .then(function (r) {
+      if (r.ok) return;
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        const first = j && j.errors ? Object.values(j.errors)[0] : '';
+        throw first || (j && j.error) || 'Something went wrong. Please call or email us.';
+      });
+    }, function () { throw 'We could not send your request. Please check your internet, or call or email us.'; });
+}
 
 document.querySelectorAll('[data-quote]').forEach(function (card) {
   const steps = card.querySelectorAll('[data-step]');
@@ -300,13 +308,14 @@ document.querySelectorAll('[data-quote]').forEach(function (card) {
     for (let i = 0; i < required.length; i++) {
       if (!required[i].reportValidity()) return;
     }
-    const data = { coverage: picked().join(', ') };
+    const data = { kind: 'quote', coverage: picked().join(', '), page: document.title };
     card.querySelectorAll('input[name]').forEach(function (i) { data[i.name] = i.type === 'checkbox' ? i.checked : i.value; });
-    if (QUOTE_ENDPOINT) {
-      fetch(QUOTE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data) })
-        .catch(function () {});
-    }
-    show(3);
+    const sms = card.querySelector('input[name="sms_ok"]');
+    if (sms && sms.closest('label')) data.consentWording = sms.closest('label').textContent.trim();
+    const btn = card.querySelector('[data-action="send"]');
+    if (btn) { btn.disabled = true; btn.dataset.label = btn.dataset.label || btn.textContent; btn.textContent = 'Sending...'; }
+    sendToOffice(data).then(function () { show(3); }, function (msg) { alert(msg); })
+      .then(function () { if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label; } });
   }
   show(1);
 });
@@ -318,12 +327,17 @@ document.querySelectorAll('form[data-form]').forEach(function (form) {
     const data = {};
     new FormData(form).forEach(function (v, k) { data[k] = data[k] ? data[k] + ', ' + v : v; });
     data.page = document.title;
-    if (QUOTE_ENDPOINT) {
-      fetch(QUOTE_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(data) }).catch(function () {});
-    }
-    const ok = form.parentElement.querySelector('[data-success]');
-    if (ok) { form.hidden = true; ok.hidden = false; }
-    else { form.innerHTML = '<p style="margin:0;font-size:20px;font-family:\'Playfair Display\',serif">Thank you! We\'ll be in touch soon.</p>'; }
+    // Which form this is, from its fields: job application, service request, meeting, policy check-up or contact.
+    data.kind = data.position || data.resume_link ? 'career' : data.request_type ? 'service' : data.meeting_type ? 'meeting' : data.call_type || data.current_company ? 'checkup' : 'contact';
+    const sms = form.querySelector('input[name="sms_ok"]');
+    if (sms && sms.closest('label')) data.consentWording = sms.closest('label').textContent.trim();
+    const btn = form.querySelector('[type="submit"]');
+    if (btn) { btn.disabled = true; btn.dataset.label = btn.dataset.label || btn.textContent; btn.textContent = 'Sending...'; }
+    sendToOffice(data).then(function () {
+      const ok = form.parentElement.querySelector('[data-success]');
+      if (ok) { form.hidden = true; ok.hidden = false; }
+      else { form.innerHTML = '<p style="margin:0;font-size:20px;font-family:\'Playfair Display\',serif">Thank you! We\'ll be in touch soon.</p>'; }
+    }, function (msg) { alert(msg); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label; } });
   });
 });
 
